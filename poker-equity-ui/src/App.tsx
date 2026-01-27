@@ -1,10 +1,4 @@
-import { useMemo, useState } from "react";
-import {
-  parseBoard,
-  parseHand,
-  runEquityMonteCarlo,
-  assertNoDuplicates,
-} from "./poker";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 
 type PlayerRow = {
@@ -12,29 +6,57 @@ type PlayerRow = {
   hand: string;
 };
 
+type Results = {
+  equity: number[];
+  wins: number[];
+  ties: number[];
+};
+
+type WorkerMsg =
+  | { type: "progress"; pct: number }
+  | { type: "done"; result: Results }
+  | { type: "error"; message: string };
+
 export default function App() {
   const [players, setPlayers] = useState<PlayerRow[]>([
     { id: 1, hand: "AsKs" },
     { id: 2, hand: "QhQd" },
   ]);
 
-  const [board, setBoard] = useState<string>(""); // like "2c3d4h"
-  const [sims, setSims] = useState<number>(100000);
+  const [board, setBoard] = useState("");
+  const [sims, setSims] = useState<number>(250000);
 
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState(0);
 
-  const [error, setError] = useState<string>("");
-  const [results, setResults] = useState<
-    { equity: number[]; wins: number[]; ties: number[] } | null
-  >(null);
+  const [error, setError] = useState("");
+  const [results, setResults] = useState<Results | null>(null);
 
   const canRemove = players.length > 2;
 
-  const totalPlayers = useMemo(() => players.length, [players.length]);
+  // ✅ Worker stored here (created once)
+  const workerRef = useRef<Worker | null>(null);
 
-  function updatePlayerHand(id: number, val: string) {
-    setPlayers((prev) => prev.map((p) => (p.id === id ? { ...p, hand: val } : p)));
+  useEffect(() => {
+    workerRef.current = new Worker(
+      new URL("./workers/equityWorker.ts", import.meta.url),
+      { type: "module" }
+    );
+
+    return () => {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+    };
+  }, []);
+
+  const boardCardCount = useMemo(() => {
+    return (board.match(/(10[cdhs]|[2-9TJQKA][cdhs])/gi) || []).length;
+  }, [board]);
+
+  function updatePlayerHand(id: number, value: string) {
+    setPlayers((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, hand: value } : p))
+    );
   }
 
   function addPlayer() {
@@ -45,36 +67,45 @@ export default function App() {
     setPlayers((prev) => prev.filter((p) => p.id !== id));
   }
 
-  async function run() {
+  function run() {
     setError("");
     setResults(null);
     setProgress(0);
 
     try {
-      const parsedPlayers = players.map((p, idx) => {
+      const hands = players.map((p, idx) => {
         if (!p.hand.trim()) throw new Error(`Player ${idx + 1} hand is empty`);
-        return parseHand(p.hand.trim());
+        return p.hand.trim();
       });
 
-      const parsedBoard = board.trim() ? parseBoard(board.trim()) : [];
-      if (parsedBoard.length > 5) throw new Error("Board can't have more than 5 cards");
+      if (sims < 1000) throw new Error("Simulations must be at least 1000");
 
-      // validate duplicates
-      assertNoDuplicates([...parsedBoard, ...parsedPlayers.flat()]);
+      const worker = workerRef.current;
+      if (!worker) throw new Error("Worker not ready yet (refresh page)");
 
       setRunning(true);
 
-      // let UI refresh before heavy loop
-      await new Promise((r) => setTimeout(r, 50));
+      worker.onmessage = (event: MessageEvent<WorkerMsg>) => {
+        const data = event.data;
 
-      const res = runEquityMonteCarlo(parsedPlayers, parsedBoard, sims, (pct) => {
-        setProgress(pct);
+        if (data.type === "progress") {
+          setProgress(data.pct);
+        } else if (data.type === "done") {
+          setResults(data.result);
+          setRunning(false);
+        } else if (data.type === "error") {
+          setError(data.message);
+          setRunning(false);
+        }
+      };
+
+      worker.postMessage({
+        hands,
+        board,
+        sims,
       });
-
-      setResults(res);
     } catch (e: any) {
       setError(e?.message ?? "Something went wrong");
-    } finally {
       setRunning(false);
     }
   }
@@ -83,18 +114,52 @@ export default function App() {
     <div className="page">
       <div className="card">
         <h1>Poker Equity Calculator</h1>
+
         <p className="sub">
-          Texas Hold’em • Type hands like <b>AsKs</b> and board like{" "}
-          <b>2c3d4h</b>
+          <h2>Texas Hold’em</h2>
         </p>
 
+        {/* Legend */}
+        <div className="legend">
+          <h3>Card Input Legend</h3>
+
+          <div className="legendGrid">
+            <div className="legendBox">
+              <div className="legendTitle">Ranks</div>
+              <div className="legendText">
+                2–9, <b>T</b> = 10, <b>J</b> = Jack, <b>Q</b> = Queen,{" "}
+                <b>K</b> = King, <b>A</b> = Ace
+              </div>
+            </div>
+
+            <div className="legendBox">
+              <div className="legendTitle">Suits</div>
+              <div className="legendText">
+                <b>c</b> = Clubs, <b>d</b> = Diamonds, <b>h</b> = Hearts,{" "}
+                <b>s</b> = Spades
+              </div>
+            </div>
+
+            <div className="legendBox">
+              <div className="legendTitle"><b>Examples:</b></div>
+              <div className="legendText">
+                Hand: <b>AsKs</b> <br />
+                Board: <b>2c3d4h</b> <br />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Main layout */}
         <div className="grid">
+          {/* Players */}
           <div className="section">
             <h2>Players</h2>
 
             {players.map((p, index) => (
               <div className="row" key={p.id}>
                 <label className="label">P{index + 1}</label>
+
                 <input
                   className="input"
                   placeholder="AsKs"
@@ -102,6 +167,7 @@ export default function App() {
                   onChange={(e) => updatePlayerHand(p.id, e.target.value)}
                   disabled={running}
                 />
+
                 <button
                   className="btn small"
                   onClick={() => removePlayer(p.id)}
@@ -118,11 +184,12 @@ export default function App() {
             </button>
           </div>
 
+          {/* Board + Sims */}
           <div className="section">
-            <h2>Board + Sims</h2>
+            <h2>Board + Simulations</h2>
 
-            <div className="row">
-              <label className="label">Board</label>
+            <div className="formRow">
+              <label className="formLabel">Board</label>
               <input
                 className="input"
                 placeholder="2c3d4h (optional)"
@@ -132,8 +199,8 @@ export default function App() {
               />
             </div>
 
-            <div className="row">
-              <label className="label">Simulations</label>
+            <div className="formRow">
+              <label className="formLabel">Simulations</label>
               <input
                 className="input"
                 type="number"
@@ -153,7 +220,10 @@ export default function App() {
               <div className="progressWrap">
                 <div className="progressLabel">{progress}%</div>
                 <div className="progressBar">
-                  <div className="progressFill" style={{ width: `${progress}%` }} />
+                  <div
+                    className="progressFill"
+                    style={{ width: `${progress}%` }}
+                  />
                 </div>
               </div>
             )}
@@ -162,6 +232,7 @@ export default function App() {
           </div>
         </div>
 
+        {/* Results */}
         <div className="results">
           <h2>Results</h2>
 
@@ -191,14 +262,13 @@ export default function App() {
           )}
 
           <p className="footerHint">
-            Tip: increase sims for more accuracy (ex: 250k / 500k). 100k is a good
+            Tip: Increase the number of simulations for better accuracy (ex: 250k / 500k). 100k is a good
             quick estimate.
           </p>
         </div>
 
         <div className="tiny">
-          Players: {totalPlayers} • Board cards:{" "}
-          {(board.match(/(10[cdhs]|[2-9TJQKA][cdhs])/gi) || []).length}
+          Players: {players.length} • Board cards: {boardCardCount}
         </div>
       </div>
     </div>
