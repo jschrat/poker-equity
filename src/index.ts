@@ -1,13 +1,3 @@
-/**
- * Poker Equity Calculator (Texas Hold'em)
- * - Monte Carlo simulation
- * - Supports 2+ players
- * - Optional partial board (0 to 5 cards)
- *
- * Example:
- *   npm run dev -- AsKs QhQd --board 2c3d4h --sims 200000
- */
-
 type Suit = "c" | "d" | "h" | "s";
 type RankChar = "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "T" | "J" | "Q" | "K" | "A";
 
@@ -103,8 +93,6 @@ function parseBoard(boardStr: string): Card[] {
   // "2c3d4h" or "2c 3d 4h"
   const cleaned = boardStr.replace(/\s+/g, "");
   if (cleaned.length % 2 !== 0 && cleaned.length % 3 !== 0) {
-    // We accept 2-char cards normally, but "10x" is 3 chars
-    // We'll just parse with regex instead for safety:
   }
 
   const matches = boardStr.match(/(10[cdhs]|[2-9TJQKA][cdhs])/gi);
@@ -143,10 +131,6 @@ function assertNoDuplicates(cards: Card[]) {
   }
 }
 
-/**
- * Draw N random cards from deck WITHOUT replacement.
- * Uses "swap with last and pop" for speed.
- */
 function drawRandom(deck: Card[], count: number): Card[] {
   const result: Card[] = [];
   for (let i = 0; i < count; i++) {
@@ -159,19 +143,6 @@ function drawRandom(deck: Card[], count: number): Card[] {
   }
   return result;
 }
-
-/**
- * Hand ranking categories (higher is better)
- * 8 = Straight Flush
- * 7 = Four of a Kind
- * 6 = Full House
- * 5 = Flush
- * 4 = Straight
- * 3 = Three of a Kind
- * 2 = Two Pair
- * 1 = One Pair
- * 0 = High Card
- */
 function score5(cards: Card[]): bigint {
   // cards length must be 5
   const ranks = cards.map((c) => c.rank).sort((a, b) => b - a);
@@ -274,12 +245,6 @@ function getStraightHigh(uniqueRanksDesc: number[]): number {
   return 0;
 }
 
-/**
- * Pack score into bigint so comparisons are easy.
- * Format (bit packing):
- *   [category (4 bits)] [k1 (4 bits)] [k2 (4 bits)] [k3 (4 bits)] [k4 (4 bits)] [k5 (4 bits)]
- * That’s enough because ranks are 2..14 (fits in 4 bits).
- */
 function packScore(category: number, kickers: number[]): bigint {
   let score = BigInt(category) << 20n; // category sits high
   const padded = kickers.slice(0, 5);
@@ -342,12 +307,10 @@ function runSimulation(players: Card[][], board: Card[], sims: number): SimResul
   for (let i = 0; i < sims; i++) {
     const deck = makeDeck(knownCards);
 
-    // complete board to 5 cards
     const missingBoard = 5 - board.length;
     const extraBoard = missingBoard > 0 ? drawRandom(deck, missingBoard) : [];
     const fullBoard = [...board, ...extraBoard];
 
-    // score each player (2 hole + 5 board = 7)
     const scores: bigint[] = [];
     for (const hand of players) {
       const seven = [...hand, ...fullBoard]; // 7 cards
@@ -355,11 +318,9 @@ function runSimulation(players: Card[][], board: Card[], sims: number): SimResul
       scores.push(s);
     }
 
-    // find max score
     let best = scores[0];
     for (let p = 1; p < n; p++) if (scores[p] > best) best = scores[p];
 
-    // winners
     const winners: number[] = [];
     for (let p = 0; p < n; p++) {
       if (scores[p] === best) winners.push(p);
@@ -368,33 +329,16 @@ function runSimulation(players: Card[][], board: Card[], sims: number): SimResul
     if (winners.length === 1) {
       wins[winners[0]]++;
     } else {
-      // tie split
       for (const w of winners) ties[w]++;
     }
   }
 
   const equity = Array(n).fill(0);
   for (let p = 0; p < n; p++) {
-    // If tied, equity split among tied winners
-    // Approximation: ties count as 1 / number_of_winners
-    // We tracked ties as "times player was in a tie", so we still need average split.
-    // Simple approximation: count each tie as 1 / tie_size at the moment
-    // For correctness we'd store tie sizes per event; instead we compute equity by:
-    // equity = wins/sims + (ties/sims)*0.5 (rough)
-    // BUT we can do proper split by tracking tiePoints directly.
-
-    // We'll compute proper split by rerunning using tiePoints:
+   
   }
 
-  // Better: do it properly (tiePoints)
   const tiePoints = Array(n).fill(0);
-
-  // Re-run properly but cheap enough, or compute in main loop:
-  // We'll do it inside the main loop instead. Let's keep it proper:
-  // (So we refactor to compute tiePoints in the loop.)
-
-  // This function already ran; we return rough equity here,
-  // BUT we'll actually replace it with the proper version below.
   return { wins, ties, equity };
 }
 
@@ -444,14 +388,6 @@ function runSimulationProper(players: Card[][], board: Card[], sims: number): Si
 
   return { wins, ties, equity };
 }
-
-/**
- * CLI parsing
- * Players are positional args until flags
- * Flags:
- *   --board "2c3d4h"
- *   --sims 200000
- */
 function main() {
   const args = process.argv.slice(2);
 
@@ -487,7 +423,6 @@ Card format:
       i++;
       continue;
     }
-    // Otherwise positional = player hand
     playerTokens.push(args[i]);
   }
 

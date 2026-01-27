@@ -186,7 +186,7 @@ export default function App() {
 
           {/* Board + Sims */}
           <div className="section">
-            <h2>Board + Simulations</h2>
+            <h2>Board + # of Simulations</h2>
 
             <div className="formRow">
               <label className="formLabel">Board</label>
@@ -200,7 +200,7 @@ export default function App() {
             </div>
 
             <div className="formRow">
-              <label className="formLabel">Simulations</label>
+              <label className="formLabel"># of Simulations</label>
               <input
                 className="input"
                 type="number"

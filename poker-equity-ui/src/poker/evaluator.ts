@@ -1,20 +1,4 @@
-// src/poker/evaluator.ts
 import type { Card } from "./cards";
-
-/**
- * Hand ranking categories (higher is better)
- * 8 = Straight Flush
- * 7 = Four of a Kind
- * 6 = Full House
- * 5 = Flush
- * 4 = Straight
- * 3 = Three of a Kind
- * 2 = Two Pair
- * 1 = One Pair
- * 0 = High Card
- */
-
-// 21 fixed combinations for indices 0..6 choosing 5
 const CHOOSE_7_5: number[][] = (() => {
   const res: number[][] = [];
   const idxs = [0, 1, 2, 3, 4, 5, 6];
@@ -45,13 +29,6 @@ function getStraightHigh(uniqueRanksDesc: number[]): number {
 
   return 0;
 }
-
-/**
- * Pack score into bigint so comparisons are easy.
- * Format (bit packing):
- *   [category (4 bits)] [k1 (4 bits)] [k2 (4 bits)] [k3 (4 bits)] [k4 (4 bits)] [k5 (4 bits)]
- * Ranks are 2..14 (fits in 4 bits).
- */
 function packScore(category: number, kickers: number[]): bigint {
   let score = BigInt(category) << 20n;
 
@@ -82,10 +59,6 @@ function score5(cards: Card[]): bigint {
 
   // Straight check (A can be low)
   const straightHigh = getStraightHigh(uniqueRanks);
-
-  // Groups like [{rank, count}] sorted by:
-  // - count desc
-  // - rank desc
   const groups = uniqueRanks
     .map((r) => ({ rank: r, count: countMap.get(r)! }))
     .sort((a, b) => b.count - a.count || b.rank - a.rank);
@@ -146,10 +119,6 @@ function score5(cards: Card[]): bigint {
   // High card
   return packScore(0, ranks);
 }
-
-/**
- * Best of 7 cards = max score from all 21 combos of 5 cards
- */
 export function score7(cards: Card[]): bigint {
   if (cards.length !== 7) throw new Error("score7 needs exactly 7 cards");
 
